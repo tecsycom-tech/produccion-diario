@@ -177,6 +177,14 @@
                         </h2>
                         <p class="text-xs text-slate-500">Columnas de gestiones totales combinadas con línea de operaciones finalizadas (DD/MM/AAAA)</p>
                     </div>
+                    <!-- Badge indicador cuando se selecciona un técnico en la tabla -->
+                    <div id="selectedTechBadge" class="hidden items-center gap-1.5 bg-orange-50 text-[#FF5A0A] border border-orange-200 px-3 py-1 rounded-full text-xs font-semibold shadow-sm">
+                        <i data-lucide="user-check" class="w-3.5 h-3.5"></i>
+                        <span id="selectedTechName"></span>
+                        <button type="button" id="btnClearTechChart" title="Ver todos los técnicos" class="ml-1 hover:bg-orange-200/70 rounded-full p-0.5 transition">
+                            <i data-lucide="x" class="w-3.5 h-3.5"></i>
+                        </button>
+                    </div>
                 </div>
                 <div class="relative flex-1 min-h-[330px]">
                     <canvas id="chartFechas"></canvas>
@@ -218,13 +226,13 @@
             <!-- Tabla de Cuadrillas sin barra horizontal -->
             <div class="xl:col-span-6 bg-white border border-slate-200 rounded-xl p-5 shadow-sm flex flex-col justify-between">
                 <div class="w-full">
-                    <div class="flex items-center justify-between mb-4">
+                    <div class="flex flex-wrap items-center justify-between gap-2 mb-4">
                         <div>
                             <h2 class="text-base font-bold text-slate-900 flex items-center gap-2">
                                 <i data-lucide="list-checks" class="w-5 h-5 text-sky-600"></i>
                                 Tabla de Rendimiento por Técnico / Cuadrilla
                             </h2>
-                            <p class="text-xs text-slate-500">Nombres extraídos con total de finalizadas</p>
+                            <p class="text-xs text-slate-500">Haz clic en un técnico para filtrar solo el gráfico de Gestiones por Fecha</p>
                         </div>
                     </div>
                     <div class="w-full">
@@ -257,6 +265,7 @@
 
         let rawData = [];
         let filteredData = [];
+        let selectedCuadrillaForChart = null;
         let chartFechasInstance = null;
         let chartEstadosInstance = null;
         let chartCuadrillasInstance = null;
@@ -389,6 +398,12 @@
             document.getElementById('filterCuadrilla').addEventListener('change', applyFilters);
             document.getElementById('filterDistrito').addEventListener('change', applyFilters);
             document.getElementById('btnClearFilters').addEventListener('click', resetFilters);
+
+            document.getElementById('btnClearTechChart').addEventListener('click', () => {
+                selectedCuadrillaForChart = null;
+                renderChartFechas();
+                renderTableCuadrillas();
+            });
         }
 
         function handleFileSelect(e) {
@@ -434,6 +449,7 @@
         function loadDataset(data) {
             rawData = [];
             filteredData = [];
+            selectedCuadrillaForChart = null;
 
             if (Array.isArray(data) && data.length > 0) {
                 rawData = data.map(item => {
@@ -510,6 +526,10 @@
                 return matchDate && matchEstado && matchCuadrilla && matchDistrito;
             });
 
+            if (selectedCuadrillaForChart && !filteredData.some(d => d.Cuadrilla === selectedCuadrillaForChart)) {
+                selectedCuadrillaForChart = null;
+            }
+
             updateDashboard();
         }
 
@@ -518,6 +538,7 @@
             document.getElementById('filterEstado').value = '';
             document.getElementById('filterCuadrilla').value = '';
             document.getElementById('filterDistrito').value = '';
+            selectedCuadrillaForChart = null;
             applyFilters();
         }
 
@@ -536,7 +557,6 @@
             
             const cuadrillasUnicas = new Set(filteredData.map(d => d.Cuadrilla)).size;
 
-            // Lógica para Top 3 Distritos
             const distMap = {};
             filteredData.forEach(d => {
                 if (d.Distrito && d.Distrito !== "Sin Distrito") {
@@ -572,10 +592,24 @@
         }
 
         function renderChartFechas() {
+            const badge = document.getElementById('selectedTechBadge');
+            const badgeName = document.getElementById('selectedTechName');
+
+            let sourceData = filteredData;
+            if (selectedCuadrillaForChart) {
+                sourceData = filteredData.filter(d => d.Cuadrilla === selectedCuadrillaForChart);
+                badgeName.textContent = selectedCuadrillaForChart;
+                badge.classList.remove('hidden');
+                badge.classList.add('flex');
+            } else {
+                badge.classList.add('hidden');
+                badge.classList.remove('flex');
+            }
+
             const dateMap = {};
             const finalizadasMap = {};
 
-            filteredData.forEach(d => {
+            sourceData.forEach(d => {
                 const fecha = d.Fecha_Gestion;
                 dateMap[fecha] = (dateMap[fecha] || 0) + 1;
                 if (!finalizadasMap[fecha]) finalizadasMap[fecha] = 0;
@@ -778,6 +812,16 @@
             });
         }
 
+        function toggleCuadrillaChartFilter(cuadrillaName) {
+            if (selectedCuadrillaForChart === cuadrillaName) {
+                selectedCuadrillaForChart = null;
+            } else {
+                selectedCuadrillaForChart = cuadrillaName;
+            }
+            renderChartFechas();
+            renderTableCuadrillas();
+        }
+
         function renderTableCuadrillas() {
             const stats = {};
 
@@ -806,11 +850,22 @@
             sortedCuadrillas.forEach(c => {
                 const item = stats[c];
                 const pct = item.total > 0 ? ((item.finalizadas / item.total) * 100).toFixed(1) : '0';
+                const isSelected = selectedCuadrillaForChart === c;
 
                 const tr = document.createElement('tr');
-                tr.className = "hover:bg-slate-50 transition-colors";
+                tr.className = isSelected
+                    ? "bg-orange-50/90 ring-1 ring-inset ring-[#FF5A0A]/40 cursor-pointer transition-colors"
+                    : "hover:bg-orange-50/40 cursor-pointer transition-colors";
+                tr.title = isSelected ? "Clic para mostrar todos los técnicos" : `Clic para ver Gestiones por Fecha de ${c}`;
+                tr.addEventListener('click', () => toggleCuadrillaChartFilter(c));
+
                 tr.innerHTML = `
-                    <td class="px-2.5 py-2.5 font-semibold text-slate-800 break-words leading-snug" title="${c}">${c}</td>
+                    <td class="px-2.5 py-2.5 font-semibold ${isSelected ? 'text-[#FF5A0A]' : 'text-slate-800'} break-words leading-snug">
+                        <div class="flex items-center gap-1.5">
+                            ${isSelected ? '<span class="w-2 h-2 rounded-full bg-[#FF5A0A] shrink-0"></span>' : ''}
+                            <span>${c}</span>
+                        </div>
+                    </td>
                     <td class="px-1.5 py-2.5 text-center text-slate-700">${item.total}</td>
                     <td class="px-1.5 py-2.5 text-center font-bold text-emerald-600">${item.finalizadas}</td>
                     <td class="px-1.5 py-2.5 text-center text-amber-600">${item.otras}</td>
